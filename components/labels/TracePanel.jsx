@@ -1,7 +1,11 @@
 'use client';
 
 import { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
-import traceTemplate from '@/data/templates/trace-standard.json';
+import {
+  TRACE_PAPER_CONFIG,
+  buildPrintDataFromCodes,
+  buildTraceTemplate,
+} from '@/lib/traceTemplate';
 
 const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
   // ===== 1. 字典与关系数据状态 =====
@@ -56,14 +60,7 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
   }, [selectedModel, selectedCapacity, selectedColor, selectedCustomer]);
 
   // 纸张配置
-  const templateConfig = {
-    name: '3列连排标准追溯码标签',
-    preview: '3连排标签 (94x10mm)',
-    width: 94,
-    height: 10,
-  };
-
-  const currentTemplate = traceTemplate;
+  const templateConfig = TRACE_PAPER_CONFIG;
 
   // ===== 3. 初始化：同时加载“映射字典”与“后台绑定关系” =====
   useEffect(() => {
@@ -142,11 +139,6 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
   }, [selectedModel, relations]);
 
   // ===== 6. 辅助工具函数 =====
-  const formatShowCode = (code) => {
-    if (!code || typeof code !== 'string' || code.length < 14) return code;
-    return `${code.slice(0, 4)} ${code.slice(4, 8)} ${code.slice(8, 14)} ${code.slice(14)}`;
-  };
-
   // 生成追溯码预览
   const getPreviewTraceCode = () => {
     const mCode = selectedModel?.code || '00';
@@ -165,59 +157,10 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
 
   const previewTraceCode = getPreviewTraceCode();
 
-  // // ===== 7. 构建 3合1 打印数据（带模拟递增） =====
-  // const getPrintData = (realCodesList = []) => {
-  //   const expandedList = [];
-
-  //   let baseCodes = realCodesList;
-  //   if (!baseCodes || baseCodes.length === 0) {
-  //     baseCodes = [];
-  //     const mCode = selectedModel?.code || '00';
-  //     const capCode = selectedCapacity?.code || '00';
-  //     const colCode = selectedColor?.code || '00';
-  //     const cusCode = selectedCustomer?.code || '00';
-
-  //     const now = new Date();
-  //     const yy = String(now.getFullYear()).slice(-2);
-  //     const mm = String(now.getMonth() + 1).padStart(2, '0');
-  //     const dd = String(now.getDate()).padStart(2, '0');
-  //     const dateStr = `${yy}${mm}${dd}`;
-
-  //     const countToGen = Number(uniqueCodeCount) || 1;
-  //     for (let i = 0; i < countToGen; i++) {
-  //       const seq = String(i + 1).padStart(3, '0');
-  //       baseCodes.push(`${mCode}${capCode}${colCode}${cusCode}${dateStr}${seq}`);
-  //     }
-  //   }
-
-  //   const repeatTimes = Number(copiesPerCode) || 1;
-  //   baseCodes.forEach((code) => {
-  //     const formattedShow = formatShowCode(code);
-  //     for (let i = 0; i < repeatTimes; i++) {
-  //       expandedList.push({ code, showCode: formattedShow });
-  //     }
-  //   });
-
-  //   const result = [];
-  //   for (let i = 0; i < expandedList.length; i += 3) {
-  //     result.push({
-  //       code1: expandedList[i]?.code || '',
-  //       showCode1: expandedList[i]?.showCode || '',
-  //       code2: expandedList[i + 1]?.code || '',
-  //       showCode2: expandedList[i + 1]?.showCode || '',
-  //       code3: expandedList[i + 2]?.code || '',
-  //       showCode3: expandedList[i + 2]?.showCode || '',
-  //     });
-  //   }
-  //   return result;
-  // };
   // ===== 7. 构建 3合1 打印数据（带模拟递增） =====
   const getPrintData = (realCodesList = []) => {
-    const expandedList = [];
-
-    let baseCodes = realCodesList;
-    if (!baseCodes || baseCodes.length === 0) {
-      baseCodes = [];
+    let baseCodes = Array.isArray(realCodesList) ? realCodesList : [];
+    if (baseCodes.length === 0) {
       const mCode = selectedModel?.code || '00';
       const capCode = selectedCapacity?.code || '00';
       const colCode = selectedColor?.code || '00';
@@ -230,77 +173,24 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
       const dateStr = `${yy}${mm}${dd}`;
 
       const countToGen = Number(uniqueCodeCount) || 1;
-      
+
       // 🔑 核心修改：预览时，以当前查出来的 nextSeq（转成数字）作为起始编号往后排！
       const startSeqNum = parseInt(nextSeq, 10) || 1;
 
+      baseCodes = [];
       for (let i = 0; i < countToGen; i++) {
         const seqNum = startSeqNum + i;
         const seq = String(seqNum).padStart(3, '0');
-        // baseCodes.push(`${mCode}${capCode}${colCode}${cusCode}${dateStr}${seq}`);
         baseCodes.push(`${mCode}${colCode}${capCode}${cusCode}${dateStr}${seq}`);
-        
       }
     }
 
-    const repeatTimes = Number(copiesPerCode) || 1;
-    baseCodes.forEach((code) => {
-      const formattedShow = formatShowCode(code);
-      for (let i = 0; i < repeatTimes; i++) {
-        expandedList.push({ code, showCode: formattedShow });
-      }
-    });
-
-    const result = [];
-    for (let i = 0; i < expandedList.length; i += 3) {
-      result.push({
-        code1: expandedList[i]?.code || '',
-        showCode1: expandedList[i]?.showCode || '',
-        code2: expandedList[i + 1]?.code || '',
-        showCode2: expandedList[i + 1]?.showCode || '',
-        code3: expandedList[i + 2]?.code || '',
-        showCode3: expandedList[i + 2]?.showCode || '',
-      });
-    }
-    return result;
-  };
-
-  const replacePlaceholders = (text, data) => {
-    if (!text || typeof text !== 'string') return text;
-    return text.replace(/\{\{([^}]+)\}\}/g, (_, field) => (data[field] !== undefined ? String(data[field]) : ''));
-  };
-
-  const renderElement = (element, data) => {
-    const el = JSON.parse(JSON.stringify(element));
-    
-    // 1. 文本组件：替换 {{showCode1}} 等
-    if (el.printElementType?.type === 'text' && el.options?.title) {
-      el.options.title = replacePlaceholders(el.options.title, data);
-    }
-    
-    // 2. 条码组件：让 testData 中的 {{code1}} 能够正确被替换为真实追溯码
-    if (el.printElementType?.type === 'barcode' && el.options?.testData) {
-      el.options.testData = replacePlaceholders(el.options.testData, data);
-    }
-    
-    return el;
+    return buildPrintDataFromCodes(baseCodes, Number(copiesPerCode) || 1);
   };
 
   const buildTemplate = (printDataListOverride) => {
-    if (!currentTemplate || !currentTemplate.panels) {
-      return { panels: [{ width: 94, height: 10, printElements: [] }] };
-    }
     const printDataList = printDataListOverride || getPrintData();
-    const panels = printDataList.map((dataItem, index) => {
-      const panelCopy = JSON.parse(JSON.stringify(currentTemplate.panels[0]));
-      panelCopy.width = templateConfig.width;
-      panelCopy.height = templateConfig.height;
-      panelCopy.printElements = panelCopy.printElements.map((el) => renderElement(el, dataItem));
-      panelCopy.index = index;
-      panelCopy.name = `Row-${index + 1}`;
-      return panelCopy;
-    });
-    return { panels };
+    return buildTraceTemplate(printDataList, templateConfig);
   };
 
 // ===== 追溯码面板专属：批量申请与防重接口 =====
