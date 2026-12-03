@@ -161,7 +161,7 @@ const ProductPanel = forwardRef(function ProductPanel({ onDataChange }, ref) {
     const result = [];
     const voltage = currentProduct?.voltage || '14.8V';
     const capacityStr = getDisplayCapacity();
-    const specText = `${voltage} - ${capacityStr}`;
+    const specText = `${voltage}-${capacityStr}`;
     // 预览时用缓存的 serverCount 生成条形码（同步，不消耗序号）
     const prefix = getTodayPrefix();
     const previewCodes = Array.from({ length: copies }, (_, i) => `${prefix}${serverCount + i}`);
