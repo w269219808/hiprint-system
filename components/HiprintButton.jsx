@@ -42,6 +42,9 @@ export default function HiprintButton({
   const [isLoading, setIsLoading] = useState(false);
   // 默认开启 PDF打印 模式
   const [usePDF, setUsePDF] = useState(defaultPDFMode); 
+
+  const [useTspl, setUseTspl] = useState(false); // 新增：是否使用 TSPL 模式打印，默认 false
+  
   // 👇 加上这个监听：只要父组件传来的 defaultPDFMode 变了，就同步更新
   useEffect(() => {
     setUsePDF(defaultPDFMode);

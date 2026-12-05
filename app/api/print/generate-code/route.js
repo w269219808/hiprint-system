@@ -11,6 +11,8 @@ export async function POST(request) {
     console.log('🔥 收到前端的打印请求，参数:', body);
 
     // 🔑 1. 根据标签类型进行不同的必填项校验
+    // 注意：这里的 labelType 是“标签种类”（trace / product ...），由前端传入，
+    // 和下面写计数器表用的 counterKey（trace:<型号>）是两回事，不要混用
     if (labelType === 'trace') {
       // 追溯码依然要求全套参数
       if (!modelCode || !capacityCode || !colorCode || !customerCode) {
@@ -33,19 +35,24 @@ export async function POST(request) {
     const datePrefix = `${year}${month}${day}`; 
     const shortDate = `${String(year).slice(-2)}${month}${day}`; 
 
+    // 🔑 计数作用域：追溯码按「型号 + 日期」独立计数（labelType 记录为 trace:<型号编码>），
+    // 这样每个型号当天都从 001 重新开始；其他标签类型（如 product）保持原有全局计数不受影响
+    const counterKey = labelType === 'trace' ? `trace:${modelCode}` : labelType;
+
     // 2. 使用 Drizzle 事务 + 数据库原子锁
     const generatedResults = await db.transaction(async (tx) => {
-      // 🔑 1. 使用原生 sql 精准查询当前日期 + 当前标签类型的计数器
+      // 🔑 1. 使用原生 sql 精准查询当前日期 + 当前计数作用域（型号）的计数器
       let existing = await tx.select().from(barcodeCounters).where(
-        sql`${barcodeCounters.datePrefix} = ${datePrefix} AND ${barcodeCounters.labelType} = ${labelType}`
+        sql`${barcodeCounters.datePrefix} = ${datePrefix} AND ${barcodeCounters.labelType} = ${counterKey}`
       );
-      console.log(`👀 数据库里查到的当天 [${labelType}] 计数器记录:`, existing);
+      console.log(`👀 数据库里查到的当天 [${counterKey}] 计数器记录:`, existing);
 
+      // 计数器语义：count = 当天该型号已生成的个数；首个序号从 1 开始（001、002……）
       let startCount = 1;
 
       if (existing.length > 0) {
         startCount = existing[0].count + 1;
-        console.log(`📈 [${labelType}] 计数器累加，新的起始号:`, startCount);
+        console.log(`📈 [${counterKey}] 计数器累加，新的起始号:`, startCount);
         
         // 🔑 2. 使用原生 sql 原子更新
         await tx.update(barcodeCounters)
@@ -54,14 +61,14 @@ export async function POST(request) {
             updatedAt: new Date() 
           })
           .where(
-            sql`${barcodeCounters.datePrefix} = ${datePrefix} AND ${barcodeCounters.labelType} = ${labelType}`
+            sql`${barcodeCounters.datePrefix} = ${datePrefix} AND ${barcodeCounters.labelType} = ${counterKey}`
           );
       } else {
-        console.log(`🌱 [${labelType}] 当天第一次生成，初始化计数器`);
+        console.log(`🌱 [${counterKey}] 当天该型号第一次生成，初始化计数器（从 001 开始）`);
         // 🔑 3. 插入时带上 labelType
         await tx.insert(barcodeCounters).values({
           datePrefix,
-          labelType,
+          labelType: counterKey,
           count: batchCount,
         });
         startCount = 1;
@@ -93,6 +100,7 @@ export async function POST(request) {
         });
       }
       if (labelType === 'trace') {
+        // 判断仍用原始 labelType（标签种类），不能用 counterKey
         await tx.insert(traceCodes).values(insertValues);
       } else {
         console.log(`📦 当前为 [${labelType}] 标签，跳过写入 trace_codes 追溯码主表`);

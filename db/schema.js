@@ -22,7 +22,7 @@ export const printerConfigs = pgTable('printer_configs', {
 export const barcodeCounters = pgTable('barcode_counters', {
   id: serial('id').primaryKey(),
   datePrefix: varchar('date_prefix', { length: 8 }).notNull(), // YYYYMMDD
-  labelType: varchar('label_type', { length: 32 }).notNull().default('trace'), // 👈 新增：标签类型区分 ('trace', 'product', 'customer'等)
+  labelType: varchar('label_type', { length: 32 }).notNull().default('trace'), // 👈 计数作用域：'product' / 'customer'，追溯码为 'trace:<型号编码>'（每个型号每天独立计数）
   count: integer('count').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().$onUpdate(() => new Date()),
 }, (table) => {

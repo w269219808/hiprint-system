@@ -11,7 +11,7 @@
        {
           "options": {
             "left": 5.5,
-            "top": 3.5,
+            "top": 2.9,
             "height": 19,
             "width": 76,
             "title": "条形码",
@@ -33,7 +33,7 @@
         {
           "options": {
             "left": 96,
-            "top": 3.5,
+            "top": 2.9,
             "height": 19,
             "width": 76,
             "title": "条形码",
@@ -55,7 +55,7 @@
         {
           "options": {
             "left": 186.8,
-            "top": 3.5,
+            "top": 2.9,
             "height": 19,
             "width": 76,
             "title": "条形码",

@@ -33,9 +33,14 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
 
 
   const [nextSeq, setNextSeq] = useState('001');
-  // 🔍 实时获取今天该规则下的最新序号，用于预览显示“下一个将要生成的号”
+  // 🔍 实时获取今天「当前型号」下的最新序号，用于预览显示“下一个将要生成的号”
+  // 计数规则：每个型号每天从 001 开始，各型号互不影响
   useEffect(() => {
     const fetchLatestCounter = async () => {
+      if (!selectedModel?.code) {
+        setNextSeq('001');
+        return;
+      }
       try {
         const now = new Date();
         const yy = String(now.getFullYear());
@@ -43,21 +48,22 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
         const dd = String(now.getDate()).padStart(2, '0');
         const dateStr = `${yy}${mm}${dd}`; // 对应后端的日期格式
 
-        const res = await fetch(`/api/barcode-counter?date=${dateStr}`);
+        // 🔑 计数作用域带型号编码：trace:<型号编码>
+        const res = await fetch(
+          `/api/barcode-counter?date=${dateStr}&labelType=trace:${selectedModel.code}`
+        );
         const result = await res.json();
-        
-        // 假设后端返回当前的 count 是多少（比如已用到 9）
-        // 那么下一个预览的号就是 count + 1（即 10 -> 010）
-        const currentCount = result.count || result.data?.count || 0;
-        const nextNumber = currentCount + 1;
-        setNextSeq(String(nextNumber).padStart(3, '0'));
+
+        // count = 该型号当天已生成的个数；序号从 1 开始，下一个号就是 count + 1
+        const currentCount = Number(result.count ?? result.data?.count ?? 0) || 0;
+        setNextSeq(String(currentCount + 1).padStart(3, '0'));
       } catch (e) {
         console.error('获取当前序号失败:', e);
       }
     };
 
     fetchLatestCounter();
-  }, [selectedModel, selectedCapacity, selectedColor, selectedCustomer]);
+  }, [selectedModel]);
 
   // 纸张配置
   const templateConfig = TRACE_PAPER_CONFIG;
@@ -174,8 +180,9 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
 
       const countToGen = Number(uniqueCodeCount) || 1;
 
-      // 🔑 核心修改：预览时，以当前查出来的 nextSeq（转成数字）作为起始编号往后排！
-      const startSeqNum = parseInt(nextSeq, 10) || 1;
+      // 🔑 预览时以当前查出来的 nextSeq（转成数字）作为起始编号往后排
+      const parsedSeq = parseInt(nextSeq, 10);
+      const startSeqNum = Number.isFinite(parsedSeq) ? parsedSeq : 1;
 
       baseCodes = [];
       for (let i = 0; i < countToGen; i++) {
@@ -223,6 +230,12 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
           const generatedCodes = result.data.codes.map((item) => item.traceCode);
           const printDataList = getPrintData(generatedCodes);
           const template = buildTemplate(printDataList);
+
+          // 打印完成后推进预览序号（后一个号），避免页面显示过期序号
+          const lastCounter = Number(result.data.codes[result.data.codes.length - 1]?.counter);
+          if (Number.isFinite(lastCounter)) {
+            setNextSeq(String(lastCounter + 1).padStart(3, '0'));
+          }
           
           // 正常返回给主面板打印
           return { printData: printDataList, template };
@@ -264,7 +277,7 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
       paperSize: { width: templateConfig.width, height: templateConfig.height },
       templateName: templateConfig.name,
     });
-  }, [selectedModel, selectedCapacity, selectedColor, selectedCustomer, uniqueCodeCount, copiesPerCode, relations]);
+  }, [selectedModel, selectedCapacity, selectedColor, selectedCustomer, uniqueCodeCount, copiesPerCode, relations, nextSeq]);
 
   if (loading) {
     return <div className="p-4 text-center text-gray-500 text-sm">正在加载追溯码规则配置...</div>;
