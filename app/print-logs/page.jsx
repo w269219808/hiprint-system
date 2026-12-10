@@ -38,6 +38,8 @@ function formatTime(value) {
 
 function SummaryCell({ row }) {
   const summary = parseSummary(row);
+  const chunksCount = Number(summary.chunksCount) || 1;
+
   if (!summary) {
     return (
       <span className="text-gray-600 break-all line-clamp-2">
@@ -66,7 +68,13 @@ function SummaryCell({ row }) {
       {/* 第一行：操作人、数量、打印机 */}
       <div className="flex flex-wrap gap-x-3 text-gray-800 font-medium">
         {summary.username && <span>操作人: {summary.username}</span>}
-        {summary.totalCount != null && <span>数量: {summary.totalCount}</span>}
+        {summary.totalCount != null && 
+          <span>
+            数量: {summary.totalCount}
+            {chunksCount > 1 && (
+                <span className="ml-1 text-blue-600 font-normal">（分 {chunksCount} 批）</span>
+            )}
+          </span>}
         {summary.printerName && <span className="text-gray-500">打印机: {summary.printerName}</span>}
       </div>
 
@@ -78,7 +86,7 @@ function SummaryCell({ row }) {
             summary.capacity && `容量: ${summary.capacity}`,
             summary.color && `颜色: ${summary.color}`,
             summary.lang && `语言: ${summary.lang}`,
-            summary.customerCode && `客户: ${summary.customerCode}`,
+            (summary.customer || summary.customerCode) && `客户: ${summary.customer || summary.customerCode}`,
           ].filter(Boolean).join(' | ')}
         </div>
       )}
