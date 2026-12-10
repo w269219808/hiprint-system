@@ -26,7 +26,7 @@ export async function POST(request) {
     }
 
     // 限制单次批量生成的最大数量，防止恶意请求
-    const batchCount = Math.min(Math.max(1, Number(count) || 1), 100);
+    const batchCount = Math.min(Math.max(1, Number(count) || 1), 180);
 
     const now = new Date();
     const year = now.getFullYear();
