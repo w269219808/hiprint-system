@@ -350,3 +350,13 @@ table.hiprint-printElement-tableTarget {
   text-align: left;
   clear: both;
 }
+
+/* 修复 hiprint 渲染纸张容器高度普遍少 1mm 的问题 */
+.hiprint-printPaper[original-height="10"] { height: 10mm !important; }
+.hiprint-printPaper[original-height="12"] { height: 12mm !important; }
+.hiprint-printPaper[original-height="15"] { height: 15mm !important; }
+.hiprint-printPaper[original-height="20"] { height: 20mm !important; }
+.hiprint-printPaper[original-height="25"] { height: 25mm !important; }
+.hiprint-printPaper[original-height="30"] { height: 30mm !important; }
+.hiprint-printPaper[original-height="40"] { height: 40mm !important; }
+.hiprint-printPaper[original-height="50"] { height: 50mm !important; }
