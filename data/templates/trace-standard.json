@@ -10,10 +10,10 @@
       "printElements": [
        {
           "options": {
-            "left": 5.5,
-            "top": 2.9,
-            "height": 19,
-            "width": 76,
+            "left": 6.5,
+            "top": 2.5,
+            "height": 21,
+            "width": 74,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code1}}",
@@ -32,10 +32,10 @@
         },
         {
           "options": {
-            "left": 96,
-            "top": 2.9,
-            "height": 19,
-            "width": 76,
+            "left": 97,
+            "top": 2.5,
+            "height": 21,
+            "width": 74,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code2}}",
@@ -54,10 +54,10 @@
         },
         {
           "options": {
-            "left": 186.8,
-            "top": 2.9,
-            "height": 19,
-            "width": 76,
+            "left": 187.8,
+            "top": 2.5,
+            "height": 21,
+            "width": 74,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code3}}",
@@ -77,19 +77,16 @@
         {
           "options": {
             "left": 6.4,
-            "top": 22,
-            "height": 4.5,
+            "top": 23,
+            "height": 4,
             "width": 76,
             "title": " {{showCode1}}",
             "coordinateSync": false,
             "widthHeightSync": false,
-            "fontSize": 4.5,
+            "fontSize": 4,
             "textAlign": "center",
             "qrCodeLevel": 0,
-            "vCenter": 44.4,
-            "hCenter": 25.25,
-            "textContentVerticalAlign": "middle",
-            "lineHeight": 4.5
+            "lineHeight": 4
           },
           "printElementType": {
             "title": "条形码显示1",
@@ -99,19 +96,16 @@
         {
           "options": {
             "left": 95.2,
-            "top": 22,
-            "height": 4.5,
+            "top": 23,
+            "height": 4,
             "width": 76,
             "title": " {{showCode2}}",
             "coordinateSync": false,
             "widthHeightSync": false,
-            "fontSize": 4.5,
+            "fontSize": 4,
             "textAlign": "center",
             "qrCodeLevel": 0,
-            "vCenter": 133.2,
-            "hCenter": 25.25,
-            "textContentVerticalAlign": "middle",
-            "lineHeight": 4.5
+            "lineHeight": 4
           },
           "printElementType": {
             "title": "条形码显示1",
@@ -120,20 +114,17 @@
         },
         {
           "options": {
-            "left": 184.1,
-            "top": 22,
-            "height": 4.5,
+            "left": 187.8,
+            "top": 23,
+            "height": 4,
             "width": 76,
             "title": " {{showCode3}}",
             "coordinateSync": false,
             "widthHeightSync": false,
-            "fontSize": 4.5,
+            "fontSize": 4,
             "textAlign": "center",
             "qrCodeLevel": 0,
-            "vCenter": 222.1,
-            "hCenter": 25.25,
-            "textContentVerticalAlign": "middle",
-            "lineHeight": 4.5
+            "lineHeight": 4
           },
           "printElementType": {
             "title": "条形码显示1",
