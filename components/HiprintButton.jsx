@@ -6,11 +6,16 @@ import PrinterConfigModal from './PrinterConfigModal';
 // ===== 中转服务地址 =====
 const TRANSIT_HOST = process.env.NEXT_PUBLIC_TRANSIT_HOST || 'http://192.168.110.107:17521';
 
+// 每次下发给打印机的标签张数（张=枚，不是码数；建议 30~50，太大易卡渲染）
+const PRINT_CHUNK_SIZE = 39;
+
+// 打印会话超时兜底（毫秒）：收不满回调也强制汇总，避免日志永不落库
+const PRINT_SESSION_TIMEOUT = 90000;
 
 // 🔑 异步获取当前登录的真实用户名
 const fetchCurrentUsername = async () => {
   try {
-    const res = await fetch('/api/auth/me'); // ⚠️ 换成你这个 route_2.js 对应的实际请求路径（比如 /api/user 或 /api/session 等）
+    const res = await fetch('/api/auth/me');
     const result = await res.json();
     if (result.success && result.data?.username) {
       return result.data.username;
@@ -30,7 +35,7 @@ export default function HiprintButton({
   printerName = '',
   onBeforePrint,
   labelType = '标签',
-  defaultPDFMode = true, // 👈 新增：默认 PDF 模式，默认 true（兼容其他标签页）
+  defaultPDFMode = true,
   disabled = false,
 }) {
   const [hiprintObj, setHiprintObj] = useState(null);
@@ -40,12 +45,11 @@ export default function HiprintButton({
   const [isClientReady, setIsClientReady] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  // 默认开启 PDF打印 模式
-  const [usePDF, setUsePDF] = useState(defaultPDFMode); 
+  const [usePDF, setUsePDF] = useState(defaultPDFMode);
 
-  const [useTspl, setUseTspl] = useState(false); // 新增：是否使用 TSPL 模式打印，默认 false
-  
-  // 👇 加上这个监听：只要父组件传来的 defaultPDFMode 变了，就同步更新
+  const [useTspl, setUseTspl] = useState(false);
+  const [printToast, setPrintToast] = useState(null); // { type: 'success' | 'error', text: string }
+
   useEffect(() => {
     setUsePDF(defaultPDFMode);
   }, [defaultPDFMode]);
@@ -54,10 +58,20 @@ export default function HiprintButton({
   const [printerConfigs, setPrinterConfigs] = useState({});
   const [isConfigLoaded, setIsConfigLoaded] = useState(false);
 
-  // ✅ 用户是否手动选择过打印机（避免自动匹配覆盖用户选择）
   const userSelectedRef = useRef(false);
-  // ✅ 刷新按钮的兜底定时器
   const refreshTimerRef = useRef(null);
+
+  // ===== 打印会话追踪（选择一：整体成功/失败，不追踪到具体批次） =====
+  const printSessionRef = useRef({
+    total: 0,       // 本次发出的批数
+    settled: 0,     // 已收到回调的批数
+    failed: 0,      // 失败批数
+    errors: [],     // 失败信息
+    dataList: null, // 本次打印数据（用于写日志）
+    logged: false,  // 防止重复写最终日志
+    timer: null,    // 超时兜底
+    cleanup: null,  // 卸载监听函数
+  });
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current) {
@@ -65,6 +79,17 @@ export default function HiprintButton({
       refreshTimerRef.current = null;
     }
   }, []);
+
+  const toastTimerRef = useRef(null);
+
+  const notifyPrintResult = (allOk, text) => {
+    setPrintToast({
+      type: allOk ? 'success' : 'error',
+      text: text || (allOk ? '✅ 打印完成' : '❌ 打印失败，请检查打印机状态'),
+    });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setPrintToast(null), 3000);
+  };
 
   // ===== 3. 加载配置 =====
   useEffect(() => {
@@ -98,7 +123,7 @@ export default function HiprintButton({
     if (!isConfigLoaded) return;
     if (!templateData) return;
     if (printerList.length === 0) return;
-    if (userSelectedRef.current) return;   // 🛡️ 用户已手动选择 → 不再覆盖
+    if (userSelectedRef.current) return;
 
     const panel = templateData?.panels?.[0] || {};
     const sizeKey = `${panel.width}x${panel.height}`;
@@ -149,12 +174,11 @@ export default function HiprintButton({
     };
   };
 
-  // ===== 构建日志摘要（最终完美版） =====
+  // ===== 构建日志摘要 =====
   const buildLogSummary = (dataList) => {
     const list = Array.isArray(dataList) ? dataList : dataList ? [dataList] : [];
     const first = list[0] || {};
-    
-    // 1. 提取所有具体的条码
+    const chunksCount = Number(list.chunksCount || first.chunksCount) || 1;
     const barcodes = [
       ...new Set(
         list
@@ -163,20 +187,19 @@ export default function HiprintButton({
       ),
     ];
 
-    // 2. 智能计算总数量：优先取自定义的 totalCount 或 rawBarcodeCount，其次用条码数组长度，最后保底为行数
     const calculatedTotalCount = list.totalCount || first.totalCount || barcodes.length || list.length;
 
-    // 3. 获取用户名（优先从数组属性取，其次取 localStorage，最后保底 admin）
-    const currentUsername = 
-      list.username || 
-      first.username || 
+    const currentUsername =
+      list.username ||
+      first.username ||
       (typeof window !== 'undefined' ? localStorage.getItem('username') || 'admin' : 'admin');
 
     return {
       username: currentUsername,
-      totalCount: calculatedTotalCount, // 👈 这样这里就会显示你选的 3 了！
+      totalCount: calculatedTotalCount,
       copiesPerCode: list.copiesPerCode || first.copiesPerCode || 1,
-      copies: calculatedTotalCount,    // 联动总数，让大盘统计也能正确识别 3
+      copies: calculatedTotalCount,
+      chunksCount,
       model: list.model || first.model,
       capacity: list.capacity || first.capacity,
       color: list.color || first.color,
@@ -185,7 +208,8 @@ export default function HiprintButton({
       rawBarcodeCount: barcodes.length,
     };
   };
-  // ===== 上报打印日志（最终完美版） =====
+
+  // ===== 上报打印日志 =====
   const sendPrintLog = async ({ dataList, status = 'SUCCESS', mode = '打印', errorMessage }) => {
     if (mode === '预览' || status === 'PREVIEW') {
       console.log('当前为预览模式，不写入数据库日志');
@@ -193,12 +217,11 @@ export default function HiprintButton({
     }
 
     try {
-      // 🔑 动态请求后端接口，拿到当前真正的登录用户名！
       const currentUsername = await fetchCurrentUsername();
 
       const summary = buildLogSummary(dataList);
       if (errorMessage) summary.error = errorMessage;
-      summary.username = currentUsername; // 注入真实用户名
+      summary.username = currentUsername;
 
       await fetch('/api/print-log', {
         method: 'POST',
@@ -215,6 +238,72 @@ export default function HiprintButton({
       console.error('写入打印日志失败:', error);
     }
   };
+
+  // ===== 打印会话汇总：收满所有批次后写最终日志 =====
+  const maybeFinalizePrintLog = () => {
+    const session = printSessionRef.current;
+    if (session.logged) return;
+    if (session.total <= 0) return;
+    if (session.settled < session.total) return;
+
+    session.logged = true;
+    if (session.timer) {
+      clearTimeout(session.timer);
+      session.timer = null;
+    }
+
+    const allOk = session.failed === 0;
+
+       // 👇 新增：弹出结果提示
+    notifyPrintResult(allOk,allOk ? `✅ 打印任务已提交成功（共 ${session.total} 批）`
+              : `❌ 打印异常：${session.errors[0] || '部分批次未完成'}`);
+
+    sendPrintLog({
+      dataList: session.dataList,
+      status: allOk ? 'SUCCESS' : 'FAILED',
+      mode: allOk ? '打印(成功)' : '打印(部分失败)',
+      errorMessage: allOk ? undefined : session.errors.join('; '),
+    });
+  };
+
+  // ===== 给 PrintTemplate 实例挂监听，返回清理函数 =====
+  const attachSessionListeners = (customTemplate) => {
+    const session = printSessionRef.current;
+
+    const onSuccess = () => {
+      session.settled += 1;
+      console.log(`✅ 打印回调成功 ${session.settled}/${session.total}`);
+      maybeFinalizePrintLog();
+    };
+    const onError = (data) => {
+      session.settled += 1;
+      session.failed += 1;
+      const msg = data?.msg || data?.message || data?.error || '未知打印错误';
+      session.errors.push(msg);
+      console.error(`❌ 打印回调失败 ${session.settled}/${session.total}`, data);
+      maybeFinalizePrintLog();
+    };
+
+    // vue-plugin-hiprint 0.0.60：print2 封装层事件为 printSuccess / printError
+    customTemplate.on?.('printSuccess', onSuccess);
+    customTemplate.on?.('printError', onError);
+    // 兜底：部分版本 socket 层用 success / error，但为避免双计数这里不挂，
+    // 若实测 printSuccess/printError 不触发，再注释上面两行、放开下面两行。
+    // customTemplate.on?.('success', onSuccess);
+    // customTemplate.on?.('error', onError);
+
+    return () => {
+      try {
+        customTemplate.off?.('printSuccess', onSuccess);
+        customTemplate.off?.('printError', onError);
+        customTemplate.off?.('success', onSuccess);
+        customTemplate.off?.('error', onError);
+      } catch (e) {
+        // ignore
+      }
+    };
+  };
+
   // ===== 1. 初始化 Hiprint =====
   useEffect(() => {
     let isMounted = true;
@@ -263,9 +352,8 @@ export default function HiprintButton({
               setPrinterList(list);
               setIsClientReady(true);
               setIsLoading(false);
-              clearRefreshTimer();   // ✅ 收到列表立即清除刷新兜底定时器
+              clearRefreshTimer();
 
-              // ✅ 只在用户未手动选择时才应用默认项
               if (!userSelectedRef.current) {
                 const defaultPrinter = list.find((p) => p.isDefault);
                 if (defaultPrinter) setSelectedPrinter(defaultPrinter.name);
@@ -291,7 +379,7 @@ export default function HiprintButton({
               setPrinterList(allPrinters);
               setIsClientReady(true);
               setIsLoading(false);
-              clearRefreshTimer();   // ✅ 同上
+              clearRefreshTimer();
 
               if (!userSelectedRef.current) {
                 const defaultPrinter = allPrinters.find((p) => p.isDefault);
@@ -373,7 +461,11 @@ export default function HiprintButton({
     return () => {
       isMounted = false;
       clearRefreshTimer();
-      // ✅ 彻底清理 socket 监听，防止重复绑定与内存泄漏
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current); 
+      // 清理会话监听与定时器
+      const session = printSessionRef.current;
+      if (session.timer) clearTimeout(session.timer);
+      if (session.cleanup) session.cleanup();
       if (socketRef) {
         try {
           socketRef.off('connect', handlers.connect);
@@ -398,7 +490,6 @@ export default function HiprintButton({
     if (socket && socket.connected) {
       setIsLoading(true);
       socket.emit('getClients');
-      // ✅ 收到列表时会 clear；超时 5s 兜底
       clearRefreshTimer();
       refreshTimerRef.current = setTimeout(() => {
         setIsLoading(false);
@@ -427,9 +518,16 @@ export default function HiprintButton({
           const $htmlElements = customTemplate.getHtml(finalDataList);
           let htmlContent = '';
           $htmlElements.each((index, element) => {
+            const paperEl = element.classList?.contains('hiprint-printPaper')
+              ? element
+              : element.querySelector?.('.hiprint-printPaper');
+            const origH = paperEl?.getAttribute('original-height');
+            if (paperEl && origH && !Number.isNaN(Number(origH))) {
+              paperEl.style.setProperty('height', `${Number(origH)}mm`, 'important');
+            }
             htmlContent += element.outerHTML;
           });
-          console.log('🔍 自动生成的HTML:', htmlContent); 
+          console.log('🔍 自动生成的HTML:', htmlContent);
           resolve(htmlContent);
         }, 50);
       });
@@ -448,12 +546,10 @@ export default function HiprintButton({
           dataList = Array.isArray(bundle.printData) ? bundle.printData : [bundle.printData];
           template = bundle.template || templateData;
         } else {
-          // 🔑 关键：如果子面板返回空（比如被拦截或校验失败），主动记为失败日志！
           throw new Error('子面板未返回有效的打印数据');
         }
       } catch (e) {
         console.error('❌ onBeforePrint 执行失败:', e);
-        // 记录失败日志
         sendPrintLog({
           dataList,
           status: 'FAILED',
@@ -543,7 +639,6 @@ export default function HiprintButton({
   };
 
 
-
   // ===== 5. 静默打印 =====
   const handleSilentPrint = async () => {
     if (!hiprintObj || !templateData || !printData) {
@@ -570,6 +665,7 @@ export default function HiprintButton({
     } catch (e) {
       return alert(e.message);
     }
+
     // 🔀 根据用户开关判断使用哪种模式
     if (!usePDF) {
       try {
@@ -578,39 +674,82 @@ export default function HiprintButton({
         const widthMicron = Math.round(paperWidth * 1000);
         const heightMicron = Math.round(paperHeight * 1000);
 
-
         const customTemplate = new hiprintObj.PrintTemplate({ template });
+
+        // ✅ 挂本次打印会话监听
+        printSessionRef.current.cleanup?.();
+        printSessionRef.current.cleanup = attachSessionListeners(customTemplate);
+
         const hasMultiplePanels = template?.panels && template.panels.length > 1;
-        const finalDataList = hasMultiplePanels ? [{}] : dataList;
+        const fullDataList = hasMultiplePanels ? [{}] : (Array.isArray(dataList) ? dataList : [dataList]);
+
         const selectedPrinterObj = printerList.find(p => p.name === (selectedPrinter || printerName));
         const clientId = selectedPrinterObj?.clientId || selectedPrinterObj?.server?.clientId || printerList[0]?.clientId;
 
-        console.log('clientId:', clientId);
+        const chunks = [];
+        for (let i = 0; i < fullDataList.length; i += PRINT_CHUNK_SIZE) {
+          chunks.push(fullDataList.slice(i, i + PRINT_CHUNK_SIZE));
+        }
+        // 👇 提前写，别等 for 循环之后，把 chunksCount 写回 dataList 供日志摘要使用（不再在此写日志）
+        if (Array.isArray(dataList)) {
+          dataList.chunksCount = chunks.length;
+        }
+        console.log('共 ' + fullDataList.length + ' 张，分 ' + chunks.length + ' 批下发');
 
-        customTemplate.print2(finalDataList, {
-          ...(clientId && { client: clientId }),
-          printer: printer,
-          silent: true,
-          copies: finalDataList.length,
-          pageSize: {
-            width: widthMicron,
-            height: heightMicron,
-          },
-          // 驱动里已建好的自定义纸张名(如 laber_60x30)。客户端会以打印票据的 MediaSizeName
-          // 指定纸张；不传时自定义尺寸会变成驱动的 CUSTOM 表单，部分驱动会忽略并回落到默认纸张。
-          paperName: 'laber_' + paperWidth + 'x' + paperHeight,
-          // ...(widthMicron > heightMicron && { landscape: true }),
-        });
-        setTimeout(() => {
-          sendPrintLog({ dataList, mode: '打印(已下发)' });
-        }, 800);
+        // ✅ 初始化会话
+        const session = printSessionRef.current;
+        session.total = chunks.length;
+        session.settled = 0;
+        session.failed = 0;
+        session.errors = [];
+        session.dataList = dataList;
+        session.logged = false;
+        if (session.timer) clearTimeout(session.timer);
+        session.timer = setTimeout(() => {
+          if (!session.logged) {
+            session.logged = true;
+            const allOk = session.failed === 0 && session.settled >= session.total;
+
+            notifyPrintResult(allOk,allOk ? `✅ 打印任务已提交成功（共 ${session.total} 批）`
+              : `❌ 打印异常：${session.errors[0] || '部分批次未完成'}`);
+
+            sendPrintLog({
+              dataList: session.dataList,
+              status: allOk ? 'SUCCESS' : 'FAILED',
+              mode: allOk ? '打印(成功)' : '打印(超时/部分失败)',
+              errorMessage: allOk ? undefined : (session.errors.join('; ') || `超时：仅收到 ${session.settled}/${session.total} 个回调`),
+            });
+          }
+        }, PRINT_SESSION_TIMEOUT);
+
+        for (let c = 0; c < chunks.length; c++) {
+          const chunk = chunks[c];
+          customTemplate.print2(chunk, {
+            ...(clientId && { client: clientId }),
+            printer: printer,
+            silent: true,
+            copies: 1,
+            paperName: 'laber_' + paperWidth + 'x' + paperHeight,
+            pageSize: { width: widthMicron, height: heightMicron },
+            topOffset: 0,
+            ...(paperWidth > paperHeight && { orientation: 'landscape' }),
+          });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
 
       } catch (error) {
+        const session = printSessionRef.current;
+        if (session.logged) {
+          // 已经写过 SUCCESS 了，这里只提示，不再写日志
+          return;
+        }
+        session.logged = true;
+        if (session.timer) { clearTimeout(session.timer); session.timer = null; }
         alert('print2 打印失败：' + error.message);
         sendPrintLog({
           dataList,
           status: 'FAILED',
-          mode: 'print2 模式',
+          mode: '打印(HTML调用异常)',
           errorMessage: error.message,
         });
       }
@@ -626,36 +765,95 @@ export default function HiprintButton({
 
         const customTemplate = new hiprintObj.PrintTemplate({ template });
 
+        // ✅ 挂本次打印会话监听
+        // printSessionRef.current.cleanup?.();
+        // printSessionRef.current.cleanup = attachSessionListeners(customTemplate);
+
         const hasMultiplePanels = template?.panels && template.panels.length > 1;
-        const finalDataList = hasMultiplePanels ? [{}] : dataList;
+        const fullDataList = hasMultiplePanels ? [{}] : (Array.isArray(dataList) ? dataList : [dataList]);
+
         const selectedPrinterObj = printerList.find(p => p.name === (selectedPrinter || printerName));
         const clientId = selectedPrinterObj?.clientId || selectedPrinterObj?.server?.clientId || printerList[0]?.clientId;
 
-        customTemplate.print2(finalDataList, {
-          ...(clientId && { client: clientId }),
-          printer: printer,
-          silent: true,
-          copies: finalDataList.length,
-          type: 'pdf',                      // 👈 加上这一行，客户端才会走 PDF 打印路径
-          paperName:paperName,
-          // PDF 页面尺寸必须等于标签纸尺寸（单位：微米，客户端会换算成 printToPDF 需要的英寸）；
-          // 不传时 Electron 会按默认 Letter 出 PDF，再以自定义纸张打印就会被驱动整体缩小。
-          pageSize: {
-            width: widthMicron,
-            height: heightMicron,
-          },
-          topOffset: 2,                 // 👈 单位 mm，偏多少填多少
-          ...(paperWidth > paperHeight && { orientation: 'landscape' }),// 👈 判断要不要旋转内容
+        const chunks = [];
+        for (let i = 0; i < fullDataList.length; i += PRINT_CHUNK_SIZE) {
+          chunks.push(fullDataList.slice(i, i + PRINT_CHUNK_SIZE));
+        }
+        // 👇 提前写，别等 for 循环之后
+        if (Array.isArray(dataList)) {
+          dataList.chunksCount = chunks.length;
+        }
+        console.log('共 ' + fullDataList.length + ' 张，分 ' + chunks.length + ' 批下发');
+
+        // ✅ 初始化会话
+        const session = printSessionRef.current;
+        session.total = chunks.length;
+        session.settled = 0;
+        session.failed = 0;
+        session.errors = [];
+        session.dataList = dataList;
+        session.logged = false;
+        if (session.timer) clearTimeout(session.timer);
+        // session.timer = setTimeout(() => {
+        //   if (!session.logged) {
+        //     session.logged = true;
+        //     const allOk = session.failed === 0 && session.settled >= session.total;
+        //     notifyPrintResult(allOk,allOk ? `✅ 打印任务已提交成功（共 ${session.total} 批）`
+        //       : `❌ 打印异常：${session.errors[0] || '部分批次未完成'}`);
+        //     sendPrintLog({
+        //       dataList: session.dataList,
+        //       status: allOk ? 'SUCCESS' : 'FAILED',
+        //       mode: allOk ? '打印(成功)' : '打印(超时/部分失败)',
+        //       errorMessage: allOk ? undefined : (session.errors.join('; ') || `超时：仅收到 ${session.settled}/${session.total} 个回调`),
+        //     });
+        //   }
+        // }, PRINT_SESSION_TIMEOUT);
+
+        for (let c = 0; c < chunks.length; c++) {
+          const chunk = chunks[c];
+          customTemplate.print2(chunk, {
+            ...(clientId && { client: clientId }),
+            printer: printer,
+            silent: true,
+            copies: 1,
+            type: 'pdf',
+            paperName,
+            pageSize: { width: widthMicron, height: heightMicron },
+            topOffset: 0,
+            ...(paperWidth > paperHeight && { orientation: 'landscape' }),
+          });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+
+        // 👇 直接写日志，不等回调
+        if (session.timer) {
+          clearTimeout(session.timer);
+          session.timer = null;
+        }
+        session.logged = true;
+        // ✅ 补上提示：PDF 模式是"下发即成功"
+        notifyPrintResult(true, `✅ 打印任务已下发（共 ${session.total} 批）`);
+
+        sendPrintLog({
+          dataList: session.dataList,
+          status: 'SUCCESS',
+          mode: '打印(已下发)',
         });
-        setTimeout(() => {
-          sendPrintLog({ dataList, mode: '打印(已下发)' });
-        }, 800);
-      }catch (error) {
+
+
+      } catch (error) {
+        const session = printSessionRef.current;
+        if (session.logged) {
+          // 已经写过 SUCCESS 了，这里只提示，不再写日志
+          return;
+        }
+        session.logged = true;
+        if (session.timer) { clearTimeout(session.timer); session.timer = null; }
         alert('print2 打印失败：' + error.message);
         sendPrintLog({
           dataList,
           status: 'FAILED',
-          mode: 'print2 模式',
+          mode: '打印(PDF调用异常)',
           errorMessage: error.message,
         });
       }
@@ -691,7 +889,7 @@ export default function HiprintButton({
           <select
             value={selectedPrinter}
             onChange={(e) => {
-              userSelectedRef.current = true;   // ✅ 标记为用户手动选择
+              userSelectedRef.current = true;
               setSelectedPrinter(e.target.value);
             }}
             className="text-xs p-1.5 border border-gray-300 rounded-md bg-white min-w-[150px]"
@@ -784,7 +982,10 @@ export default function HiprintButton({
             <h3 className="text-lg font-semibold mb-2">🖨️ 确认打印</h3>
             <p className="text-sm text-gray-600 mb-4">
               即将打印{' '}
-              <strong>{Array.isArray(printData) ? printData.length : 1}</strong> 张标签
+              <strong>
+                {printData?.totalCount ? printData.totalCount * (printData.copiesPerCode || 1) 
+                  : (Array.isArray(printData) ? printData.length : 1)}
+              </strong> 张标签
               <br />
               打印机: <strong>{selectedPrinter || printerName || '未选择'}</strong>
             </p>
@@ -815,6 +1016,17 @@ export default function HiprintButton({
               👁️ 先预览再打印
             </button>
           </div>
+        </div>  
+      )}
+      {/* 打印结果轻提示 */}
+      {printToast && (
+        <div
+          style={{ position: 'fixed', top: '60px',left: '50%', transform: 'translateX(-50%)', zIndex: 9999 }}
+          className={`px-4 py-3 rounded-lg shadow-lg text-white font-medium text-sm transition-opacity duration-300 ${
+            printToast.type === 'success' ? 'bg-green-600' : 'bg-red-600'
+          }`}
+        >
+          {printToast.text}
         </div>
       )}
     </>
