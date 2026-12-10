@@ -7,6 +7,9 @@ import {
   buildTraceTemplate,
 } from '@/lib/traceTemplate';
 
+// 单批向后端申请的最大码数（要和 route.js 里的上限对齐：route.js 若是 180 就写 180）
+const MAX_CODES_PER_REQUEST = 180;
+
 const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
   // ===== 1. 字典与关系数据状态 =====
   const [mappings, setMappings] = useState({
@@ -195,6 +198,25 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
     return buildPrintDataFromCodes(baseCodes, Number(copiesPerCode) || 1);
   };
 
+  // 把统计与要素信息挂到打印数据数组上，供日志和统计读取
+  const attachMetaToPrintList = (list, extra = {}) => {
+    if (!Array.isArray(list)) return list;
+
+    const currentUsername =
+      typeof window !== 'undefined' ? localStorage.getItem('username') || 'admin' : 'admin';
+
+    list.totalCount = Number(uniqueCodeCount) || 1;
+    list.copiesPerCode = Number(copiesPerCode) || 1;
+    list.username = currentUsername;
+    list.model = selectedModel?.name;
+    list.capacity = selectedCapacity?.name;
+    list.color = selectedColor?.name;
+    list.customer = selectedCustomer?.name;
+
+    Object.assign(list, extra);
+    return list;
+  };
+
   const buildTemplate = (printDataListOverride) => {
     const printDataList = printDataListOverride || getPrintData();
     return buildTraceTemplate(printDataList, templateConfig);
@@ -202,50 +224,80 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
 
 // ===== 追溯码面板专属：批量申请与防重接口 =====
   useImperativeHandle(ref, () => ({
-    allocateBarcodes: async (totalCount) => {
-      const countToRequest = Math.max(1, Number(totalCount) || Number(uniqueCodeCount) || 1);
+
+      // 需要的「不同码」个数（份数 copiesPerCode 不参与申请，只在排版里复制）
+      allocateBarcodes: async (totalCount) => {
+
+      const totalNeeded = Math.max(1, Number(totalCount) || Number(uniqueCodeCount) || 1);
+
+      // const currentUsername =
+      //   typeof window !== 'undefined' ? localStorage.getItem('username') || 'admin' : 'admin';
+
+      let currentUsername = 'admin';
+      try {
+        const userRes = await fetch('/api/auth/me');
+        const userData = await userRes.json();
+        if (userData.success && userData.data?.username) {
+          currentUsername = userData.data.username;
+        }
+      } catch (e) {
+        console.warn('获取用户失败');
+      }
+
+      // 按 MAX_CODES_PER_REQUEST 切片，循环请求 generate-code，把各批 codes 合并
+      const allCodes = [];
+      let remaining = totalNeeded;
+      let batchIndex = 0;
 
       try {
-        const currentUsername = typeof window !== 'undefined' ? localStorage.getItem('username') || 'admin' : 'admin';
-        
-        // 🔑 追溯码必须请求这个后端接口（它会写入 trace_codes 明细表）
-        const res = await fetch('/api/print/generate-code', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            modelCode: selectedModel?.code || '00',
-            capacityCode: selectedCapacity?.code || '00',
-            colorCode: selectedColor?.code || '00',
-            customerCode: selectedCustomer?.code || '00',
-            count: countToRequest,
-            printedBy: currentUsername,
-            labelType: 'trace' // 标识为追溯码
-          }),
-        });
-        
-        const result = await res.json();
-        console.log('📦 追溯码接口返回结果:', result);
+        while (remaining > 0) {
+          const thisBatch = Math.min(remaining, MAX_CODES_PER_REQUEST);
+          batchIndex += 1;
 
-        if (result.success && result.data?.codes) {
-          const generatedCodes = result.data.codes.map((item) => item.traceCode);
-          const printDataList = getPrintData(generatedCodes);
-          const template = buildTemplate(printDataList);
+          const res = await fetch('/api/print/generate-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              modelCode: selectedModel?.code || '00',
+              capacityCode: selectedCapacity?.code || '00',
+              colorCode: selectedColor?.code || '00',
+              customerCode: selectedCustomer?.code || '00',
+              count: thisBatch,            // 每批只申请 thisBatch 个
+              printedBy: currentUsername,
+              labelType: 'trace',
+            }),
+          });
 
-          // 打印完成后推进预览序号（后一个号），避免页面显示过期序号
+          const result = await res.json();
+
+          if (!(result.success && result.data?.codes)) {
+            alert('第 ' + batchIndex + ' 批生成追溯码失败: ' + (result.message || '未知错误'));
+            return null;                  // 任一批失败即中止，避免打出半截
+          }
+
+          // 累加本批生成的码（保持后端返回的顺序）
+          allCodes.push(...result.data.codes.map((item) => item.traceCode));
+          remaining -= thisBatch;
+
+          // 推进预览序号到最后一批的末尾（后一个号）
           const lastCounter = Number(result.data.codes[result.data.codes.length - 1]?.counter);
           if (Number.isFinite(lastCounter)) {
             setNextSeq(String(lastCounter + 1).padStart(3, '0'));
           }
-          
-          // 正常返回给主面板打印
-          return { printData: printDataList, template };
-        } else {
-          alert(`生成追溯码失败: ${result.message || '未知错误'}`);
-          return null; // 返回 null 会触发子面板未返回有效打印数据
+
+          console.log('已申请第 ' + batchIndex + ' 批：' + thisBatch + ' 个，累计 ' + allCodes.length + '/' + totalNeeded);
         }
+
+        // 所有批次拼齐后，统一排版（份数在这里乘进去）并构建模板
+        // const printDataList = getPrintData(allCodes);
+        const printDataList = attachMetaToPrintList(getPrintData(allCodes), {
+          chunksCount: batchIndex,
+        });
+        const template = buildTemplate(printDataList);
+        return { printData: printDataList, template };
       } catch (err) {
-        console.error('❌ 请求批量申请追溯码接口异常:', err);
-        alert('请求批量申请追溯码接口失败: ' + err.message);
+        console.error('分批申请追溯码异常:', err);
+        alert('分批申请追溯码接口失败: ' + err.message);
         return null;
       }
     },
@@ -255,20 +307,8 @@ const TracePanel = forwardRef(function TracePanel({ onDataChange }, ref) {
   useEffect(() => {
     const totalCount = (Number(uniqueCodeCount) || 1) * (Number(copiesPerCode) || 1);
     
-    // 获取当前登录用户名
-    const currentUsername = typeof window !== 'undefined' ? localStorage.getItem('username') || 'admin' : 'admin';
-
-    // 1. 先生成标准的排版数据数组
-    const printList = getPrintData();
-
     // 2. 🔑 关键绝招：把统计参数直接挂载到数组对象本身上，防止在传递时丢失！
-    printList.totalCount = Number(uniqueCodeCount) || 1;
-    printList.copiesPerCode = Number(copiesPerCode) || 1;
-    printList.username = currentUsername;
-    printList.model = selectedModel?.name;
-    printList.capacity = selectedCapacity?.name;
-    printList.color = selectedColor?.name;
-    printList.customer = selectedCustomer?.name;
+    const printList = attachMetaToPrintList(getPrintData());
 
     onDataChange?.({
       printData: printList, // 带着自定义属性的数组
