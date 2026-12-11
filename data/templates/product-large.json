@@ -60,38 +60,17 @@
                 {
                     "options":
                     {
-                        "left": 27,
+                        "left": 23,
                         "top": 34,
                         "height": 14,
-                        "width": 103,
-                        "title": "颜色：{{color}}",
+                        "width": 179,
+                        "title": "{{subLine}}",
                         "coordinateSync": false,
                         "widthHeightSync": false,
                         "qrCodeLevel": 0,
-                        "textContentVerticalAlign": "middle"
-                    },
-                    "printElementType":
-                    {
-                        "title": "这是更新后的元素",
-                        "type": "text"
-                    }
-                },
-                {
-                    "options":
-                    {
-                        "left": 136,
-                        "top": 34,
-                        "height": 14,
-                        "width": 81,
-                        "title": "{{power}}",
-                        "coordinateSync": false,
-                        "widthHeightSync": false,
-                        "qrCodeLevel": 0,
-                        "right": 179,
-                        "bottom": 44,
-                        "vCenter": 139,
-                        "hCenter": 37,
-                        "textContentVerticalAlign": "middle"
+                        "textContentVerticalAlign": "middle",
+                        "textAlign": "center",
+                        "fontSize": 9.5
                     },
                     "printElementType":
                     {
