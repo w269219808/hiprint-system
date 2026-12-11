@@ -39,10 +39,10 @@
                 {
                     "options":
                     {
-                        "left": 11.5,
+                        "left": 12,
                         "top": 22,
                         "height": 2,
-                        "width": 146,
+                        "width": 145,
                         "borderWidth": "0.75",
                         "coordinateSync": false,
                         "widthHeightSync": false,
@@ -60,11 +60,11 @@
                 {
                     "options":
                     {
-                        "left": 88,
+                        "left": 11.5,
                         "top": 22.5,
                         "height": 14,
-                        "width": 73,
-                        "title": "{{power}}",
+                        "width": 146,
+                        "title": "{{subLine}}",
                         "coordinateSync": false,
                         "widthHeightSync": false,
                         "qrCodeLevel": 0,
@@ -72,27 +72,6 @@
                         "bottom": 38,
                         "vCenter": 135,
                         "hCenter": 31,
-                        "textContentVerticalAlign": "middle",
-                        "textAlign": "center",
-                        "fontSize": 8.5
-                    },
-                    "printElementType":
-                    {
-                        "title": "这是更新后的元素",
-                        "type": "text"
-                    }
-                },
-                {
-                    "options":
-                    {
-                        "left": 11.5,
-                        "top": 22.5,
-                        "height": 14,
-                        "width": 75,
-                        "title": "颜色：{{color}}",
-                        "coordinateSync": false,
-                        "widthHeightSync": false,
-                        "qrCodeLevel": 0,
                         "textContentVerticalAlign": "middle",
                         "textAlign": "center",
                         "fontSize": 8.5
