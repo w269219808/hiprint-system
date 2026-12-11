@@ -5,7 +5,6 @@ import productsData from '@/data/products.json';
 import productTemplatesConfig from '@/data/templates/product-templates.json';
 import standardTemplate from '@/data/templates/product-standard.json';
 import largeTemplate from '@/data/templates/product-large.json';
-import smallTemplate from '@/data/templates/product-small.json';
 import wideTemplate from '@/data/templates/product-wide.json';
 import { colorTranslation } from '@/data/colors';
 import { allocateBarcodes, getPrintedCount, getTodayPrefix } from '@/lib/barcodeCounter';
@@ -14,7 +13,6 @@ import { allocateBarcodes, getPrintedCount, getTodayPrefix } from '@/lib/barcode
 const TEMPLATE_MAP = {
   'product-standard.json': standardTemplate,
   'product-large.json': largeTemplate,
-  'product-small.json': smallTemplate,
   'product-wide.json': wideTemplate,
 };
 
@@ -22,6 +20,21 @@ const TEMPLATE_MAP = {
 const getDefaultTemplate = () => {
   const defaultConfig = productTemplatesConfig.templates.find(t => t.default);
   return defaultConfig || productTemplatesConfig.templates[0];
+};
+
+// 👇 工具函数
+const getVisualWidth = (str = '') =>
+  Array.from(String(str)).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 2 : 1), 0);
+
+//  顶部工具函数改成支持传参
+const formatSubLine = (leftText, rightText, { targetWidth = 36, minGap = 3, maxGap = 10 } = {}) => {
+  const left = (leftText || '').trim();
+  const right = (rightText || '').trim();
+  if (!left || !right) return `${left}${right}`;
+
+  const used = getVisualWidth(left) + getVisualWidth(right);
+  const gapCount = Math.max(minGap, Math.min(maxGap, targetWidth - used));
+  return `${left}${'\u00A0'.repeat(gapCount)}${right}`;
 };
 
 const ProductPanel = forwardRef(function ProductPanel({ onDataChange }, ref) {
@@ -132,16 +145,6 @@ const ProductPanel = forwardRef(function ProductPanel({ onDataChange }, ref) {
     if (el.printElementType?.type === 'text' && el.options?.title) {
       let title = el.options.title;
       title = replacePlaceholders(title, data, index);
-
-      if (title.includes('颜色：') || title.includes('Color:')) {
-        const colorValue = data?.color || '';
-        const translatedColor = isEnglish
-          ? (colorTranslation['英文'][colorValue] || colorValue)
-          : colorValue;
-        title = isEnglish ? `Color: ${translatedColor}` : `颜色：${translatedColor}`;
-      }
-
-
       if (title.includes('CN')) {
         const barcodeValue = data?.barcode || '';
         title = isEnglish ? `EN ${barcodeValue}` : `CN ${barcodeValue}`;
@@ -189,6 +192,20 @@ const ProductPanel = forwardRef(function ProductPanel({ onDataChange }, ref) {
       displayPower = isEnglish ? 'Power Display' : '电量显示版';
     }
 
+    const SUBLINE_SPACING_MAP = {
+      'product-small.json': { targetWidth: 30, minGap: 2, maxGap: 8 },
+      'product-standard.json': { targetWidth: 36, minGap: 3, maxGap: 10 },
+      'product-large.json': { targetWidth: 44, minGap: 4, maxGap: 16 }, // 80×40 加大空位
+      'product-wide.json': { targetWidth: 48, minGap: 4, maxGap: 18 },
+    };
+
+    const translatedColor = isEnglish
+        ? (colorTranslation['英文']?.[color] || color)
+        : color;
+    const colorLabel = isEnglish ? `Color: ${translatedColor}` : `颜色：${translatedColor}`;
+    const spacing = SUBLINE_SPACING_MAP[currentTemplateConfig.templateFile] || SUBLINE_SPACING_MAP['product-standard.json'];
+    const subLine = formatSubLine(colorLabel, displayPower, spacing);
+
     for (let i = 0; i < copies; i++) {
       result.push({
         model: model,
@@ -198,6 +215,7 @@ const ProductPanel = forwardRef(function ProductPanel({ onDataChange }, ref) {
         barcode: (barcodeCodes[i] ?? barcodeText) || '202608140',
         lang: lang,
         power: displayPower,
+        subLine,
       });
     }
     return result;
