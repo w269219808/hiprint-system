@@ -20,15 +20,6 @@
       "templateFile": "product-large.json"
     },
     {
-      "id": "small-60x30",
-      "name": "DL标签",
-      "description": "小尺寸标签，适合小巧产品",
-      "width": 60,
-      "height": 30,
-      "preview": "📏 60×30mm-2",
-      "templateFile": "product-small.json"
-    },
-    {
       "id": "wide-80x30",
       "name": "宽幅标签",
       "description": "宽幅标签，适合条形码较长的产品",
