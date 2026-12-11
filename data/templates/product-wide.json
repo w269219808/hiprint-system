@@ -1,45 +1,141 @@
 {
-  "panels": [{
-    "printElements": [
-      {
-        "options": {
-          "left": 5,
-          "top": 3,
-          "title": "{{model}}",
-          "fontSize": 14,
-          "fontWeight": "bold"
-        },
-        "printElementType": { "type": "text" }
-      },
-      {
-        "options": {
-          "left": 150,
-          "top": 3,
-          "title": "{{color}}",
-          "fontSize": 12,
-          "color": "#ffffff"
-        },
-        "printElementType": { "type": "text" }
-      },
-      {
-        "options": {
-          "left": 5,
-          "top": 25,
-          "title": "{{capacity}}",
-          "fontSize": 10
-        },
-        "printElementType": { "type": "text" }
-      },
-      {
-        "options": {
-          "left": 5,
-          "top": 45,
-          "testData": "{{barcode}}",
-          "barcodeType": "code128",
-          "barWidth": "2"
-        },
-        "printElementType": { "type": "barcode" }
-      }
+    "panels":
+    [
+        {
+            "index": 0,
+            "name": 1,
+            "height": 30,
+            "width": 80,
+            "paperHeader": 0,
+            "paperFooter": 348,
+            "printElements":
+            [
+                {
+                    "options":
+                    {
+                        "left": 0,
+                        "top": 4,
+                        "height": 16,
+                        "width": 225,
+                        "title": "{{model}}-{{capacity}}",
+                        "coordinateSync": false,
+                        "widthHeightSync": false,
+                        "fontSize": 11,
+                        "fontWeight": "bolder",
+                        "textContentVerticalAlign": "middle",
+                        "qrCodeLevel": 0,
+                        "right": 192.25,
+                        "bottom": 24.7421875,
+                        "vCenter": 107.75,
+                        "hCenter": 16.7421875,
+                        "textAlign": "center"
+                    },
+                    "printElementType":
+                    {
+                        "title": "这是更新后的元素",
+                        "type": "text"
+                    }
+                },
+                {
+                    "options":
+                    {
+                        "left": 25,
+                        "top": 21,
+                        "height": 9,
+                        "width": 175,
+                        "borderWidth": "0.75",
+                        "coordinateSync": false,
+                        "widthHeightSync": false
+                    },
+                    "printElementType":
+                    {
+                        "title": "横线",
+                        "type": "hline"
+                    }
+                },
+                {
+                    "options":
+                    {
+                        "left": 23,
+                        "top": 22,
+                        "height": 14,
+                        "width": 179,
+                        "title": "{{subLine}}",
+                        "coordinateSync": false,
+                        "widthHeightSync": false,
+                        "qrCodeLevel": 0,
+                        "textContentVerticalAlign": "middle",
+                        "textAlign": "center",
+                        "fontSize": 9.5
+                    },
+                    "printElementType":
+                    {
+                        "title": "这是更新后的元素",
+                        "type": "text"
+                    }
+                },
+                {
+                    "options":
+                    {
+                        "left": 27,
+                        "top": 38,
+                        "height": 30,
+                        "width": 170,
+                        "title": "条形码",
+                        "barcodeType": "code128",
+                        "testData": "{{barcode}}",
+                        "right": 190.5,
+                        "bottom": 86.25,
+                        "vCenter": 108.75,
+                        "hCenter": 68.25,
+                        "barWidth": "2",
+                        "coordinateSync": false,
+                        "widthHeightSync": false,
+                        "hideTitle": true
+                    },
+                    "printElementType":
+                    {
+                        "title": "条形码",
+                        "type": "barcode"
+                    }
+                },
+                {
+                    "options":
+                    {
+                        "left": 0,
+                        "top": 70,
+                        "height": 15,
+                        "width": 225,
+                        "title": "CN {{barcode}}",
+                        "coordinateSync": false,
+                        "widthHeightSync": false,
+                        "fontSize": 9.75,
+                        "textAlign": "center",
+                        "qrCodeLevel": 0,
+                        "right": 167.75,
+                        "bottom": 101.25,
+                        "vCenter": 97.75,
+                        "hCenter": 93.75
+                    },
+                    "printElementType":
+                    {
+                        "title": "生产日期",
+                        "type": "text"
+                    }
+                }
+            ],
+            "paperNumberLeft": 140,
+            "paperNumberTop": 63,
+            "paperNumberDisabled": true,
+            "paperNumberContinue": true,
+            "watermarkOptions":
+            {},
+            "panelLayoutOptions":
+            {
+                "layoutType": "column",
+                "layoutRowGap": 0,
+                "layoutColumnGap": 0
+            }
+        }
     ]
-  }]
 }
