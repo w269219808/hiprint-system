@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import PrinterConfigModal from './PrinterConfigModal';
 
 // ===== 中转服务地址 =====
@@ -794,21 +794,6 @@ export default function HiprintButton({
         session.dataList = dataList;
         session.logged = false;
         if (session.timer) clearTimeout(session.timer);
-        // session.timer = setTimeout(() => {
-        //   if (!session.logged) {
-        //     session.logged = true;
-        //     const allOk = session.failed === 0 && session.settled >= session.total;
-        //     notifyPrintResult(allOk,allOk ? `✅ 打印任务已提交成功（共 ${session.total} 批）`
-        //       : `❌ 打印异常：${session.errors[0] || '部分批次未完成'}`);
-        //     sendPrintLog({
-        //       dataList: session.dataList,
-        //       status: allOk ? 'SUCCESS' : 'FAILED',
-        //       mode: allOk ? '打印(成功)' : '打印(超时/部分失败)',
-        //       errorMessage: allOk ? undefined : (session.errors.join('; ') || `超时：仅收到 ${session.settled}/${session.total} 个回调`),
-        //     });
-        //   }
-        // }, PRINT_SESSION_TIMEOUT);
-
         for (let c = 0; c < chunks.length; c++) {
           const chunk = chunks[c];
           customTemplate.print2(chunk, {
@@ -868,6 +853,24 @@ export default function HiprintButton({
       handlePreview();
     }
   };
+
+  // 组件内、return 之前
+  const confirmProduct = useMemo(() => {
+    const list = Array.isArray(printData) ? printData : printData ? [printData] : [];
+    const first = list[0] || {};
+    return {
+      model: first.model || printData?.model,
+      capacity: (() => {
+        const raw = first.capacity || printData?.capacity;
+        if (!raw) return raw;
+        const idx = raw.indexOf('V-');
+        return idx !== -1 ? raw.slice(idx + 2) : raw;
+      })(),
+      color: first.color || printData?.color,
+      customer: first.customer || printData?.customer,
+      lang: first.lang || printData?.lang,  
+    };
+  }, [printData]);
 
   return (
     <>
@@ -980,15 +983,75 @@ export default function HiprintButton({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
             <h3 className="text-lg font-semibold mb-2">🖨️ 确认打印</h3>
-            <p className="text-sm text-gray-600 mb-4">
-              即将打印{' '}
-              <strong>
-                {printData?.totalCount ? printData.totalCount * (printData.copiesPerCode || 1) 
-                  : (Array.isArray(printData) ? printData.length : 1)}
-              </strong> 张标签
-              <br />
-              打印机: <strong>{selectedPrinter || printerName || '未选择'}</strong>
-            </p>
+            <div className="text-sm text-gray-600 mb-4 space-y-1">
+            <div>
+                即将打印{' '}
+                <strong>
+                  {printData?.totalCount
+                    ? printData.totalCount * (printData.copiesPerCode || 1)
+                    : (Array.isArray(printData) ? printData.length : 1)}
+                </strong>{' '}
+                张标签
+              </div>
+              <div>
+                打印机: <strong>{selectedPrinter || printerName || '未选择'}</strong>
+              </div>
+
+              {(confirmProduct.model ||
+                confirmProduct.capacity ||
+                confirmProduct.color ||
+                confirmProduct.lang ||
+                confirmProduct.customer) && (
+                <>
+                  <hr className="my-2 border-gray-200" />
+                  <div className="text-xs text-gray-600 bg-gray-50 rounded-md p-3 border border-gray-200 mb-4 space-y-2">
+                    {/* 第一排：型号 | 容量 */}
+                    {(confirmProduct.model || confirmProduct.capacity) && (
+                      <div className="grid grid-cols-2 gap-x-4">
+                        {confirmProduct.model ? (
+                          <div className="min-w-0 truncate" title={confirmProduct.model}>
+                            型号：<span className="font-bold text-blue-900">{confirmProduct.model}</span>
+                          </div>
+                        ) : (
+                          <div />
+                        )}
+
+                        {confirmProduct.capacity ? (
+                          <div className="min-w-0 truncate" title={confirmProduct.capacity}>
+                            容量：<span className="font-bold text-blue-900">{confirmProduct.capacity}</span>
+                          </div>
+                        ) : (
+                          <div />
+                        )}
+                      </div>
+                    )}
+
+                    {/* 第二排：只渲染有值的字段，统一 grid-cols-2 与第一排垂直对齐 */}
+                    {(confirmProduct.color || confirmProduct.lang || confirmProduct.customer) && (
+                      <div className="grid grid-cols-2 gap-x-4 border-t border-gray-200 pt-2">
+                        {confirmProduct.color && (
+                          <div className="min-w-0 truncate" title={confirmProduct.color}>
+                            颜色：<span className="font-bold text-blue-900">{confirmProduct.color}</span>
+                          </div>
+                        )}
+
+                        {confirmProduct.lang && (
+                          <div className="min-w-0 truncate" title={confirmProduct.lang}>
+                            语言：<span className="font-bold text-blue-900">{confirmProduct.lang}</span>
+                          </div>
+                        )}
+
+                        {confirmProduct.customer && (
+                          <div className="min-w-0 truncate" title={confirmProduct.customer}>
+                            客户：<span className="font-bold text-blue-900">{confirmProduct.customer}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             <div className="flex gap-3">
               <button
                 onClick={() => setShowConfirm(false)}
