@@ -10,15 +10,15 @@
       "printElements": [
        {
           "options": {
-            "left": 6.5,
+            "left": 4.5,
             "top": 2.5,
             "height": 21,
-            "width": 74,
+            "width": 76,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code1}}",
             "barWidth": "4",
-            "barAutoWidth": "false",
+            "barAutoWidth": false,
             "vCenter": 44.4,
             "hCenter": 11.8,
             "coordinateSync": false,
@@ -32,15 +32,15 @@
         },
         {
           "options": {
-            "left": 97,
+            "left": 95,
             "top": 2.5,
             "height": 21,
-            "width": 74,
+            "width": 76,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code2}}",
             "barWidth": "4",
-            "barAutoWidth": "false",
+            "barAutoWidth": false,
             "vCenter": 133.2,
             "hCenter": 11.8,
             "coordinateSync": false,
@@ -54,15 +54,15 @@
         },
         {
           "options": {
-            "left": 187.8,
+            "left": 186,
             "top": 2.5,
             "height": 21,
-            "width": 74,
+            "width": 76,
             "title": "条形码",
             "barcodeType": "code128",
             "testData": "{{code3}}",
             "barWidth": "4",
-            "barAutoWidth": "false",
+            "barAutoWidth": false,
             "vCenter": 222.1,
             "hCenter": 11.8,
             "coordinateSync": false,
@@ -77,7 +77,7 @@
         {
           "options": {
             "left": 6.4,
-            "top": 23,
+            "top": 22.5,
             "height": 4,
             "width": 76,
             "title": " {{showCode1}}",
@@ -96,7 +96,7 @@
         {
           "options": {
             "left": 95.2,
-            "top": 23,
+            "top": 22.5,
             "height": 4,
             "width": 76,
             "title": " {{showCode2}}",
@@ -115,7 +115,7 @@
         {
           "options": {
             "left": 187.8,
-            "top": 23,
+            "top": 22.5,
             "height": 4,
             "width": 76,
             "title": " {{showCode3}}",
