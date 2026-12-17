@@ -2,15 +2,18 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import PrinterConfigModal from './PrinterConfigModal';
+import PrintOffsetTuner from './PrintOffsetTuner';
 
 // ===== 中转服务地址 =====
 const TRANSIT_HOST = process.env.NEXT_PUBLIC_TRANSIT_HOST || 'http://192.168.110.107:17521';
+const TSPL_AGENT_HOST = process.env.NEXT_PUBLIC_TSPL_AGENT_HOST || 'http://192.168.110.17:17522';//打印服务
 
 // 每次下发给打印机的标签张数（张=枚，不是码数；建议 30~50，太大易卡渲染）
 const PRINT_CHUNK_SIZE = 39;
 
 // 打印会话超时兜底（毫秒）：收不满回调也强制汇总，避免日志永不落库
 const PRINT_SESSION_TIMEOUT = 90000;
+
 
 // 🔑 异步获取当前登录的真实用户名
 const fetchCurrentUsername = async () => {
@@ -47,7 +50,6 @@ export default function HiprintButton({
   const [isLoading, setIsLoading] = useState(false);
   const [usePDF, setUsePDF] = useState(defaultPDFMode);
 
-  const [useTspl, setUseTspl] = useState(false);
   const [printToast, setPrintToast] = useState(null); // { type: 'success' | 'error', text: string }
 
   useEffect(() => {
@@ -60,6 +62,7 @@ export default function HiprintButton({
 
   const userSelectedRef = useRef(false);
   const refreshTimerRef = useRef(null);
+  const [offsetX, setOffsetX] = useState(0);
 
   // ===== 打印会话追踪（选择一：整体成功/失败，不追踪到具体批次） =====
   const printSessionRef = useRef({
@@ -79,6 +82,99 @@ export default function HiprintButton({
       refreshTimerRef.current = null;
     }
   }, []);
+
+
+  //----------------------------新增加-------------------------------------
+  // 仅当纸张为 94x10mm 3列连排时生成 TSPL
+const isTraceThreeColPaper = (paperWidth, paperHeight) =>
+  Number(paperWidth) === 94 && Number(paperHeight) === 10;
+
+// 转义双引号，防止编号或文本中出现引号破坏 TSPL 语法
+const escapeTsplString = (str = '') => String(str).replace(/"/g, '');
+
+// 整批 TSPL 拼装：整批开头只发一次纸张与定位参数，每行只发 CLS + 内容 + PRINT 1,1
+function buildBatchTspl(rows = [], offsetX = 0) {
+  const dx = Number(offsetX) || 0;
+  const header = [
+    'SIZE 94 mm,10 mm',
+    'GAP 2 mm,0 mm',
+    // 'SPEED 3',
+    // 'DENSITY 10',
+    'DIRECTION 1',
+    'REFERENCE 0,0',
+    'OFFSET 0 mm',
+    'SHIFT 0',
+    'SET TEAR ON',
+  ];
+
+  const body = rows.flatMap((row) => {
+    const lines = ['CLS'];
+    const cols = [
+      {
+        code: row.code1,
+        text: row.showCode1 || row.code1,
+        barX: 80 + dx,
+        barY: 22,
+        textX: 190 + dx,
+        textY: 188,
+        fontSize: '5,5',
+      },
+      {
+        code: row.code2,
+        text: row.showCode2 || row.code2,
+        barX: 836 + dx,
+        barY: 22,
+        textX: 955 + dx,
+        textY: 188,
+        fontSize: '5,5',
+      },
+      {
+        code: row.code3,
+        text: row.showCode3 || row.code3,
+        barX: 1592 + dx,
+        barY: 22,
+        textX: 1700 + dx,
+        textY: 188,
+        fontSize: '5,5',
+      },
+    ];
+
+    cols.forEach((col) => {
+      if (!col.code) return;
+      const safeCode = escapeTsplString(col.code);
+      const safeText = escapeTsplString(col.text);
+      lines.push(`BARCODE ${col.barX},${col.barY},"128",160,0,0,4,8,"${safeCode}"`);
+      lines.push(`TEXT ${col.textX},${col.textY},"0",0,${col.fontSize},"${safeText}"`);
+    });
+
+    lines.push('PRINT 1,1');
+    return lines;
+  });
+
+  return [...header, ...body].join('\r\n') + '\r\n';
+}
+
+// 发送单批 TSPL 到 Go 打印服务
+async function sendTsplBatch({ tspl, printer }) {
+  const res = await fetch(`${TSPL_AGENT_HOST}/print-tspl`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify({
+      printerName: printer,
+      tspl,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    throw new Error(data.message || `TSPL 打印请求失败 (HTTP ${res.status})`);
+  }
+  return data;
+}
+//------------------------------------------------------------------
+
 
   const toastTimerRef = useRef(null);
 
@@ -638,6 +734,20 @@ export default function HiprintButton({
     }
   };
 
+    // 在 handleSilentPrint 开头或组件外部
+  const getLabelOffset = (paperWidth, paperHeight) => {
+    if (paperWidth === 94 && paperHeight === 10) {
+      const key = `${paperWidth}x${paperHeight}`;
+      const x = localStorage.getItem(`print_offset_${key}_x`);
+      const y = localStorage.getItem(`print_offset_${key}_y`);
+      return {
+        leftOffset: x !== null && x !== '' ? Number(x) : 0,
+        topOffset: y !== null && y !== '' ? Number(y) : 0,
+      };
+    }
+    return {};
+  };
+
 
   // ===== 5. 静默打印 =====
   const handleSilentPrint = async () => {
@@ -659,6 +769,7 @@ export default function HiprintButton({
       return alert('⚠️ 请选择一台打印机！');
     }
 
+
     let dataList, template;
     try {
       ({ dataList, template } = await prepareDataAndTemplate(true));
@@ -666,13 +777,81 @@ export default function HiprintButton({
       return alert(e.message);
     }
 
+    const { width: paperWidth, height: paperHeight } = getPaperSize(template);
+
+    // 🔑 自动判断：只有 94x10mm 3列连排才走 TSPL，其他纸张按原逻辑（PDF/HTML）走
+    const isTsplPaper = isTraceThreeColPaper(paperWidth, paperHeight);
+
     // 🔀 根据用户开关判断使用哪种模式
-    if (!usePDF) {
+    if (isTsplPaper) {
+      // ====================== TSPL 打印 ======================
+      const fullDataList = Array.isArray(dataList) ? dataList : [dataList];
+      if (!fullDataList.length || !fullDataList[0]?.code1) {
+        throw new Error('缺少可打印的追溯码数据');
+      }
+
+      const chunks = [];
+      for (let i = 0; i < fullDataList.length; i += PRINT_CHUNK_SIZE) {
+        chunks.push(fullDataList.slice(i, i + PRINT_CHUNK_SIZE));
+      }
+
+      if (Array.isArray(dataList)) {
+        dataList.chunksCount = chunks.length;
+      }
+
+      const session = printSessionRef.current;
+      session.total = chunks.length;
+      session.settled = 0;
+      session.failed = 0;
+      session.errors = [];
+      session.dataList = dataList;
+      session.logged = false;
+      if (session.timer) {
+        clearTimeout(session.timer);
+        session.timer = null;
+      }
+      const latestOffsetX = Number(localStorage.getItem(`print_offset_${paperWidth}x${paperHeight}_x`)) ?? offsetX;
+      for (let c = 0; c < chunks.length; c++) {
+        // const tsplPayload = chunks[c].map(buildRowTspl).join('');
+
+        const tsplPayload = buildBatchTspl(chunks[c], latestOffsetX);
+        try {
+          await sendTsplBatch({ tspl: tsplPayload, printer });
+          session.settled += 1;
+        } catch (err) {
+          session.settled += 1;
+          session.failed += 1;
+          session.errors.push(err.message || 'TSPL 批次发送失败');
+        }
+
+        if (c < chunks.length - 1) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+
+      session.logged = true;
+      const allOk = session.failed === 0;
+      notifyPrintResult(
+        allOk,
+        allOk
+          ? `✅ TSPL 打印任务已完成（共 ${session.total} 批）`
+          : `❌ TSPL 打印异常：${session.errors[0] || '部分批次失败'}`
+      );
+
+      await sendPrintLog({
+        dataList: session.dataList,
+        status: allOk ? 'SUCCESS' : 'FAILED',
+        mode: allOk ? '打印(TSPL成功)' : '打印(TSPL部分失败)',
+        errorMessage: allOk ? undefined : session.errors.join('; '),
+      });
+      return;
+    }else if (!usePDF) {
       try {
         console.log('🖨️ 尝试 print2 打印...');
-        const { width: paperWidth, height: paperHeight } = getPaperSize(template);
+        // const { width: paperWidth, height: paperHeight } = getPaperSize(template);
         const widthMicron = Math.round(paperWidth * 1000);
         const heightMicron = Math.round(paperHeight * 1000);
+        const offsetOptions = getLabelOffset(paperWidth, paperHeight);
 
         const customTemplate = new hiprintObj.PrintTemplate({ template });
 
@@ -724,6 +903,8 @@ export default function HiprintButton({
 
         for (let c = 0; c < chunks.length; c++) {
           const chunk = chunks[c];
+          // 👇 就加这一行，等一帧渲染稳定
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
           customTemplate.print2(chunk, {
             ...(clientId && { client: clientId }),
             printer: printer,
@@ -731,8 +912,8 @@ export default function HiprintButton({
             copies: 1,
             paperName: 'laber_' + paperWidth + 'x' + paperHeight,
             pageSize: { width: widthMicron, height: heightMicron },
-            topOffset: 0,
             ...(paperWidth > paperHeight && { orientation: 'landscape' }),
+            ...offsetOptions,
           });
           await new Promise((r) => setTimeout(r, 2000));
         }
@@ -758,10 +939,11 @@ export default function HiprintButton({
       try {
         console.log('🖨️ 尝试 PDF 打印...');
 
-        const { width: paperWidth, height: paperHeight } = getPaperSize(template);
+        // const { width: paperWidth, height: paperHeight } = getPaperSize(template);
         const paperName = 'laber_' + paperWidth + 'x' + paperHeight;
         const widthMicron = Math.round(paperWidth * 1000);
         const heightMicron = Math.round(paperHeight * 1000);
+        const offsetOptions = getLabelOffset(paperWidth, paperHeight);
 
         const customTemplate = new hiprintObj.PrintTemplate({ template });
 
@@ -796,6 +978,8 @@ export default function HiprintButton({
         if (session.timer) clearTimeout(session.timer);
         for (let c = 0; c < chunks.length; c++) {
           const chunk = chunks[c];
+          // 👇 就加这一行，等一帧渲染稳定
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
           customTemplate.print2(chunk, {
             ...(clientId && { client: clientId }),
             printer: printer,
@@ -804,8 +988,8 @@ export default function HiprintButton({
             type: 'pdf',
             paperName,
             pageSize: { width: widthMicron, height: heightMicron },
-            topOffset: 0,
             ...(paperWidth > paperHeight && { orientation: 'landscape' }),
+            ...offsetOptions,
           });
           await new Promise((r) => setTimeout(r, 2000));
         }
@@ -872,6 +1056,8 @@ export default function HiprintButton({
     };
   }, [printData]);
 
+  const currentPaper = getPaperSize(templateData);
+  const currentPaperSize = `${currentPaper.width}x${currentPaper.height}`;
   return (
     <>
       <div
@@ -956,6 +1142,9 @@ export default function HiprintButton({
               />
               <span className="font-medium">PDF 模式</span>
             </label>
+            
+            <PrintOffsetTuner paperSize={currentPaperSize} onChange={({ x }) => {setOffsetX(x);}} />
+            
           </div>
         </div>
       ) : (
