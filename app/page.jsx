@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import HiprintButton from '@/components/HiprintButton';
 import { ProductPanel, ChargerPanel, CustomerPanel,CompanyPanel,TracePanel } from '@/components/labels';
@@ -36,6 +36,21 @@ export default function HomePage() {
   // 获取登录名的状态
   const [currentUser, setCurrentUser] = useState('');
   const [isAdmin, setIsAdmin] = useState(false); // 👈 加一个专门存管理员权限的开关
+
+  const handleReprintChange = useCallback((codes, copies = 1) => {
+    const safeCodes = Array.isArray(codes) ? codes : [];
+    const safeCopies = Math.min(999, Math.max(1, Number(copies) || 1));
+    const printDataList = buildPrintDataFromCodes(safeCodes, safeCopies);
+    const tpl = buildTraceTemplate(printDataList, TRACE_PAPER_CONFIG);
+
+    setCurrentPrintData(printDataList);
+    setCurrentTemplate(tpl);
+    setPaperInfo({
+        width: TRACE_PAPER_CONFIG.width,
+        height: TRACE_PAPER_CONFIG.height,
+        name: TRACE_PAPER_CONFIG.name,
+      });
+  }, []);
 
   useEffect(() => {
         const fetchUserInfo = async () => {
@@ -111,8 +126,20 @@ export default function HomePage() {
     // 避免补打列表尚未选择记录时误打上一页的产品标签。
     setActiveType(nextType);
     setCurrentPrintData([]);
-    setCurrentTemplate({ panels: [] });
-    setPaperInfo({ width: 0, height: 0, name: '加载中' });
+    // setCurrentTemplate({ panels: [] });
+    // setPaperInfo({ width: 0, height: 0, name: '加载中' });
+    if (nextType === 'reprint') {
+    const defaultTpl = buildTraceTemplate([], TRACE_PAPER_CONFIG);
+    setCurrentTemplate(defaultTpl);
+    setPaperInfo({
+      width: TRACE_PAPER_CONFIG.width,
+      height: TRACE_PAPER_CONFIG.height,
+      name: TRACE_PAPER_CONFIG.name,
+    });
+    } else {
+      setCurrentTemplate({ panels: [] });
+      setPaperInfo({ width: 0, height: 0, name: '加载中' });
+    }
   };
 
   // 处理子组件数据变化
@@ -132,7 +159,7 @@ export default function HomePage() {
     if (activeType === 'reprint') {
       console.log('🔄 补打拦截：直接使用现成的模板和条码，不申请新码，不自增！');
       if (!currentPrintData || currentPrintData.length === 0) {
-        alert('请先在列表中点击“打印此码”选择要补打的记录！');
+        alert('请先在列表中勾选要补打的追溯码！');
         return null;
       }
       return {
@@ -173,18 +200,6 @@ export default function HomePage() {
         return { printData: currentPrintData, template: currentTemplate };
       }
 
-      // 🟢 如果当前是“补打追溯码”类型，直接使用面板传过来的原码打印
-      if (activeType === 'reprint') {
-        console.log('🔄 执行补打追溯码，直接使用原码打印，不自增');
-        if (!currentPrintData || currentPrintData.length === 0) {
-          alert('请先在下方列表中点击“打印此码”选择要补打的记录！');
-          return null;
-        }
-        return {
-          printData: currentPrintData,
-          template: currentTemplate,
-        };
-      }
 
       // 3. 原有的产品标签逻辑
       if (activeType === 'product' && productPanelRef.current?.allocateBarcodes) {
@@ -324,18 +339,7 @@ export default function HomePage() {
 
           {/* 🔄 补打追溯码面板  */}
           {isReprint && (
-            <ReprintTracePanel
-              onReprint={(codes) => {
-                console.log('🟢 补打收到 codes =', codes);
-                const printDataList = buildPrintDataFromCodes(codes, 1);
-                const tpl = buildTraceTemplate(printDataList);
-                console.log('🟢 排版后 printDataList =', printDataList, '模板 panels =', tpl.panels?.length);
-
-                setCurrentPrintData(printDataList);
-                setCurrentTemplate(tpl);
-                setPaperInfo({ ...TRACE_PAPER_CONFIG });
-              }}
-            />
+            <ReprintTracePanel onReprint={handleReprintChange}/>
           )}
 
           {/* 打印控制 */}
