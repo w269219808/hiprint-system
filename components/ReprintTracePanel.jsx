@@ -1,16 +1,7 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
-
-const FIELD_ALIASES = {
-  barcode: 'barcode',
-  model: 'model',
-  color: 'color',
-  capacity: 'capacity',
-  voltage: 'voltage',
-  lang: 'lang',
-  power: 'power',
-};
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { TRACE_PAPER_CONFIG } from '@/lib/traceTemplate';
 
 function getTodayLocal() {
   const d = new Date();
@@ -30,10 +21,30 @@ export default function ReprintTracePanel({ onReprint }) {
   const [searched, setSearched] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [reprintingId, setReprintingId] = useState(null);
-  
-  // 🔑 新增：记录当前选中的记录
-  const [selectedItem, setSelectedItem] = useState(null);
+
+  // 统一打印份数
+  const [copies, setCopies] = useState(1);
+
+  // { [code]: item }
+  const [selectedMap, setSelectedMap] = useState({});
+
+  const normalizedCopies = useMemo(
+    () => Math.min(999, Math.max(1, Number(copies) || 1)),
+    [copies]
+  );
+
+  const selectedCodes = useMemo(() => Object.keys(selectedMap), [selectedMap]);
+
+  // 监听 selectedMap 和 copies 变化，把选中的码和统一份数同步给父组件
+
+    const onReprintRef = useRef(onReprint);
+    useEffect(() => {
+      onReprintRef.current = onReprint;
+    }, [onReprint]);
+
+    useEffect(() => {
+      onReprintRef.current?.(selectedCodes, normalizedCopies);
+    }, [selectedCodes, normalizedCopies]);
 
   // ===== 1. 查询历史追溯码 =====
   const handleSearch = useCallback(
@@ -46,10 +57,7 @@ export default function ReprintTracePanel({ onReprint }) {
 
       setLoading(true);
       setSearched(true);
-      
-      // 🔑 搜索时清空之前的选中状态，防止误打旧数据
-      setSelectedItem(null);
-      onReprint?.([]); 
+      setSelectedMap({});
 
       try {
         const params = new URLSearchParams();
@@ -80,7 +88,7 @@ export default function ReprintTracePanel({ onReprint }) {
         setLoading(false);
       }
     },
-    [datePrefix, keyword, onReprint]
+    [datePrefix, keyword]
   );
 
   // 挂载时自动查当天
@@ -89,7 +97,6 @@ export default function ReprintTracePanel({ onReprint }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 回车触发搜索
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -97,42 +104,65 @@ export default function ReprintTracePanel({ onReprint }) {
     }
   };
 
-  // ===== 2. 触发加载（选中） =====
-  const handleTriggerReprint = (item) => {
-    if (!item || !item.code) {
-      alert('该记录缺少追溯码，无法补打');
-      return;
-    }
-
-    if (reprintingId) {
-      alert('上一次加载正在处理中，请稍候');
-      return;
-    }
-    setReprintingId(item.id ?? item.code);
-
-    try {
-      onReprint?.([item.code]);
-      setSelectedItem(item); // 🔑 记录选中项
-    } catch (err) {
-      console.error('❌ 触发失败:', err);
-      alert('加载失败: ' + err.message);
-    } finally {
-      setTimeout(() => setReprintingId(null), 400);
-    }
+  // ===== 2. 复选控制 =====
+  const toggleItem = (item) => {
+    if (!item?.code) return;
+    setSelectedMap((prev) => {
+      const next = { ...prev };
+      if (next[item.code]) {
+        delete next[item.code];
+      } else {
+        next[item.code] = item;
+      }
+      return next;
+    });
   };
 
+  const validPageItems = useMemo(
+    () => list.filter((item) => Boolean(item?.code)),
+    [list]
+  );
+
+  const allCurrentSelected =
+    validPageItems.length > 0 &&
+    validPageItems.every((item) => Boolean(selectedMap[item.code]));
+
+  const toggleSelectAllCurrent = () => {
+    setSelectedMap((prev) => {
+      const next = { ...prev };
+      if (allCurrentSelected) {
+        for (const item of validPageItems) {
+          delete next[item.code];
+        }
+      } else {
+        for (const item of validPageItems) {
+          if (!next[item.code]) {
+            next[item.code] = item;
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const clearAll = () => {
+    setSelectedMap({});
+  };
+
+  const totalPrintCount = selectedCodes.length * normalizedCopies;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="w-full bg-white p-4 rounded-lg border border-gray-200">
-      <h3 className="font-semibold text-gray-700 mb-3">🔄 补打历史追溯码</h3>
-      <p className="text-xs text-gray-400 mb-4">
-        在此处搜索并选择此前已经生成的追溯码进行重新打印，补打操作
-        <strong>不会消耗或改变</strong>当前的流水号计数器。
-      </p>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <h3 className="font-semibold text-gray-700">🔄 补打历史追溯码</h3>
+        <span className="px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200 font-medium">
+          📐 {TRACE_PAPER_CONFIG?.preview || '94×10mm'} (3列连排)
+        </span>
+      </div>
 
-      {/* 搜索过滤栏 */}
-      <div className="flex flex-wrap gap-3 mb-4">
+      {/* 搜索过滤 + 统一打印份数 */}
+      <div className="flex flex-wrap gap-3 mb-4 items-end">
         <div>
           <label className="block text-xs text-gray-500 mb-1">按日期筛选</label>
           <input
@@ -142,6 +172,32 @@ export default function ReprintTracePanel({ onReprint }) {
             className="p-1.5 border border-gray-300 rounded text-xs"
           />
         </div>
+
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">统一打印份数</label>
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={copies}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                setCopies('');
+                return;
+              }
+              const parsed = parseInt(raw, 10);
+              setCopies(
+                Number.isNaN(parsed) ? 1 : Math.min(999, Math.max(1, parsed))
+              );
+            }}
+            onBlur={() => {
+              if (!copies || Number(copies) < 1) setCopies(1);
+            }}
+            className="w-24 p-1.5 border border-gray-300 rounded text-xs text-center font-medium bg-white"
+          />
+        </div>
+
         <div className="flex-1 min-w-[200px]">
           <label className="block text-xs text-gray-500 mb-1">
             关键词搜索（追溯码/型号）
@@ -156,6 +212,7 @@ export default function ReprintTracePanel({ onReprint }) {
               className="flex-1 p-1.5 border border-gray-300 rounded text-xs"
             />
             <button
+              type="button"
               onClick={() => handleSearch(1)}
               disabled={loading}
               className="px-4 py-1.5 bg-blue-600 text-white rounded text-xs hover:bg-blue-700 transition-colors disabled:opacity-50"
@@ -166,35 +223,44 @@ export default function ReprintTracePanel({ onReprint }) {
         </div>
       </div>
 
-      {/* 🔑 当前选中状态提示条 */}
-      {selectedItem && (
+      {/* 已选汇总提示条 */}
+      {selectedCodes.length > 0 && (
         <div className="mb-3 p-2 bg-blue-50 border border-blue-100 rounded text-xs text-blue-700 flex justify-between items-center">
           <span>
-            🎯 当前已加载：<strong className="font-mono">{selectedItem.code}</strong>
+            🎯 已选 <strong>{selectedCodes.length}</strong> 个码，每个打{' '}
+            <strong>{normalizedCopies}</strong> 份，共{' '}
+            <strong>{totalPrintCount}</strong> 份
           </span>
           <button
-            onClick={() => {
-              setSelectedItem(null);
-              onReprint?.([]); // 通知父组件清空打印数据
-            }}
-            className="text-blue-500 hover:text-blue-700 underline"
+            type="button"
+            onClick={clearAll}
+            className="text-blue-600 hover:text-blue-800 underline"
           >
-            取消选中
+            清空选择
           </button>
         </div>
       )}
 
-      {/* 搜索结果列表 */}
+      {/* 结果表格 */}
       <div className="border border-gray-200 rounded max-h-[350px] overflow-y-auto text-xs">
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-gray-50 shadow-sm">
             <tr className="border-b border-gray-200 text-gray-500">
+              <th className="p-2 w-10 text-center">
+                <input
+                  type="checkbox"
+                  checked={allCurrentSelected}
+                  onChange={toggleSelectAllCurrent}
+                  disabled={validPageItems.length === 0}
+                  title="全选当前页"
+                  className="cursor-pointer rounded border-gray-300"
+                />
+              </th>
               <th className="p-2">追溯码</th>
               <th className="p-2">型号</th>
               <th className="p-2">容量</th>
               <th className="p-2">颜色</th>
               <th className="p-2">操作人</th>
-              <th className="p-2 text-right">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -207,41 +273,38 @@ export default function ReprintTracePanel({ onReprint }) {
                 </td>
               </tr>
             ) : (
-              list.map((item) => {
-                const isSelected = selectedItem?.code === item.code;
-                const isReprinting = reprintingId === (item.id ?? item.code);
+              list.map((item, idx) => {
+                const rowKey = item.id ?? item.code ?? idx;
+                const hasCode = Boolean(item?.code);
+                const isSelected = hasCode && Boolean(selectedMap[item.code]);
 
                 return (
                   <tr
-                    key={item.id ?? item.code}
+                    key={rowKey}
+                    onClick={() => hasCode && toggleItem(item)}
                     className={`border-b border-gray-100 transition-colors ${
-                      isSelected ? 'bg-blue-50/60' : 'hover:bg-gray-50'
-                    }`}
+                      hasCode ? 'cursor-pointer' : 'opacity-60'
+                    } ${isSelected ? 'bg-blue-50/70' : 'hover:bg-gray-50'}`}
                   >
+                    <td
+                      className="p-2 text-center"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        disabled={!hasCode}
+                        onChange={() => toggleItem(item)}
+                        className="cursor-pointer rounded border-gray-300"
+                      />
+                    </td>
                     <td className="p-2 font-mono text-blue-600 font-medium">
-                      {item.code}
+                      {item.code || '-'}
                     </td>
                     <td className="p-2">{item.model || '-'}</td>
                     <td className="p-2">{item.capacity || '-'}</td>
                     <td className="p-2">{item.color || '-'}</td>
                     <td className="p-2 text-gray-400">{item.printedBy || '-'}</td>
-                    <td className="p-2 text-right">
-                      <button
-                        onClick={() => handleTriggerReprint(item)}
-                        disabled={isReprinting}
-                        className={`px-2.5 py-1 rounded transition-colors ${
-                          isSelected
-                            ? 'bg-blue-100 text-blue-700 font-medium cursor-default'
-                            : 'bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
-                        }`}
-                      >
-                        {isReprinting
-                          ? '加载中...'
-                          : isSelected
-                          ? '✅ 已选中'
-                          : '加载此码'}
-                      </button>
-                    </td>
                   </tr>
                 );
               })
@@ -258,6 +321,7 @@ export default function ReprintTracePanel({ onReprint }) {
           </span>
           <div className="flex gap-2">
             <button
+              type="button"
               disabled={page <= 1 || loading}
               onClick={() => handleSearch(page - 1)}
               className="px-3 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-40"
@@ -265,6 +329,7 @@ export default function ReprintTracePanel({ onReprint }) {
               上一页
             </button>
             <button
+              type="button"
               disabled={page >= totalPages || loading}
               onClick={() => handleSearch(page + 1)}
               className="px-3 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-40"
